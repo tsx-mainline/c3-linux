@@ -81,6 +81,13 @@ stop() {
 	ebegin "Front USB port gadget off"
 	[ -d "$G" ] || { eend 0; return 0; }
 	echo "" > "$G/UDC" 2>/dev/null
+	# The kernel removes the serial function only when no process has
+	# ttyGS0 open, and it waits for that with no end. init starts the getty
+	# again and again, so do not remove the gadget at a shutdown.
+	if [ "$RC_RUNLEVEL" = shutdown ]; then
+		eend 0
+		return 0
+	fi
 	rm -f "$G"/os_desc/c.*
 	for c in "$G"/configs/*; do
 		[ -d "$c" ] || continue
@@ -90,6 +97,7 @@ stop() {
 		rmdir "$c"/strings/* 2>/dev/null
 		rmdir "$c"
 	done
+	fuser -k /dev/ttyGS0 > /dev/null 2>&1
 	rmdir "$G"/functions/* "$G"/strings/* 2>/dev/null
 	rmdir "$G"
 	eend $?
