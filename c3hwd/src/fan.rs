@@ -8,7 +8,8 @@
 //! Curve: 30 % up to 40 degC, 60 % at 50 degC, 100 % from 55 degC. Below
 //! about 18 % the fans stall (tach test 2026-12-13), so 30 % is the floor.
 //! The speed goes up at once and down by 5 % per cycle, and only when the
-//! temperature is 2 degC below the point that set it.
+//! temperature is 2 degC below the point that set it. The first speed is
+//! the speed of the curve, or 100 % when a sensor does not answer.
 
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -39,6 +40,21 @@ pub fn curve(t: f64) -> f64 {
         60.0 + (t - 50.0) * 8.0
     } else {
         100.0
+    }
+}
+
+/// The next speed. `applied`: the last one, or None at the start.
+fn next_speed(applied: Option<f64>, max: f64, ok: bool) -> f64 {
+    let Some(applied) = applied else { return if ok { curve(max) } else { 100.0 } };
+    let up = curve(max);
+    if up >= applied {
+        return up;
+    }
+    let down = curve(max + 2.0);
+    if down < applied {
+        (applied - 5.0).max(down)
+    } else {
+        applied
     }
 }
 
@@ -87,7 +103,7 @@ fn write(p: &Path, v: &str) -> bool {
 /// temperatures.
 pub fn run(expect_lm63: bool, report: impl Fn(FanStatus)) {
     let s = find();
-    let mut applied = 100.0f64;
+    let mut applied = None;
     let mut fails = 0u32;
     let mut last_report = Instant::now() - Duration::from_secs(60);
     let mut last: Option<FanStatus> = None;
@@ -124,26 +140,12 @@ pub fn run(expect_lm63: bool, report: impl Fn(FanStatus)) {
 
         let mut speed = 0.0;
         if let Some(d) = &s.lm63 {
-            let target = if fails >= 3 {
-                100.0
-            } else {
-                let up = curve(max);
-                if up >= applied {
-                    up
-                } else {
-                    let down = curve(max + 2.0);
-                    if down < applied {
-                        (applied - 5.0).max(down)
-                    } else {
-                        applied
-                    }
-                }
-            };
+            let target = if fails >= 3 { 100.0 } else { next_speed(applied, max, ok) };
             if fs::read_to_string(d.join("pwm1_enable")).map(|v| v.trim() != "1").unwrap_or(true) {
                 write(&d.join("pwm1_enable"), "1");
             }
             write(&d.join("pwm1"), &((target * 255.0 / 100.0).round() as u32).to_string());
-            applied = target;
+            applied = Some(target);
             speed = target;
         }
 
@@ -159,5 +161,23 @@ pub fn run(expect_lm63: bool, report: impl Fn(FanStatus)) {
             last_report = Instant::now();
         }
         thread::sleep(CYCLE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speeds() {
+        // The start: no ramp from full speed.
+        assert_eq!(next_speed(None, 35.0, true), MIN_PCT);
+        assert_eq!(next_speed(None, 60.0, true), 100.0);
+        assert_eq!(next_speed(None, 35.0, false), 100.0);
+        // Up at once, down in steps, and not for less than 2 degC.
+        assert_eq!(next_speed(Some(30.0), 50.0, true), 60.0);
+        assert_eq!(next_speed(Some(60.0), 35.0, true), 55.0);
+        assert_eq!(next_speed(Some(60.0), 49.0, true), 60.0);
+        assert_eq!(next_speed(Some(32.0), 35.0, true), MIN_PCT);
     }
 }
