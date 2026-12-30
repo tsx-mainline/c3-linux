@@ -78,14 +78,17 @@ int irtx_parse_play(const uint8_t *p, int n, struct irtx_code *c)
 }
 
 /* 1-way serial: the bit time in time base ticks, the time base, and the
- * idle bits after each byte, by baud index (SL bits 0-2 and 7). */
+ * idle bits after each byte, by baud index (SL bits 0-2 and 7). The stock
+ * firmware waits 25 to 200 bits after each byte. A Samsung TV that is on
+ * does not take a command with such gaps, so only 115200 and 230400 baud
+ * keep them: there the interrupts would leave no time for the I2C bus. */
 static const uint16_t serial_ticks[16] = {
 	66, 33, 1666, 833, 416, 208, 104, 52,
 	1111, 555, 277, 139, 71, 35, 17, 9,
 };
 static const uint8_t serial_idle[16] = {
-	25, 25, 25, 25, 25, 50, 100, 100,
-	25, 25, 25, 100, 100, 100, 100, 200,
+	0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 100, 200,
 };
 
 int irtx_parse_serial(const uint8_t *p, int n, struct irtx_serial *s)

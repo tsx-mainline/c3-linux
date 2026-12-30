@@ -189,7 +189,7 @@ static void test_play(struct proto *pr)
 
 static void test_serial(struct proto *pr)
 {
-	/* 9600 8N1 "hello\r": bit time 208 ticks at 2 MHz, 50 idle bits */
+	/* 9600 8N1 "hello\r": bit time 208 ticks at 2 MHz, no gaps */
 	uint8_t b[32];
 	int n = hex("110C16000300250068656C6C6F0D", b);
 
@@ -200,14 +200,14 @@ static void test_serial(struct proto *pr)
 	proto_poll(pr, 0);
 	CHECK(started == 1);
 	CHECK(pr->active.base_hz == 2000000 && !pr->active.modulated);
-	/* 'h' = 0x68: start + 0,0,0 = 4 bits low, 1, 0, 1 1, 0, then stop
-	 * and idle: 51 bits */
+	/* 'h' = 0x68: start + 0,0,0 = 4 bits low, 1, 0, 1 1, 0, then the
+	 * stop bit and at once the next byte */
 	CHECK(pr->active.steps[0] == 4 * 208);
 	CHECK(pr->active.steps[1] == 208);
 	CHECK(pr->active.steps[2] == 208);
 	CHECK(pr->active.steps[3] == 2 * 208);
 	CHECK(pr->active.steps[4] == 208);
-	CHECK(pr->active.steps[5] == 51 * 208);
+	CHECK(pr->active.steps[5] == 208);
 	CHECK(pr->active.header % 2 == 0 && pr->active.repeat == 0);
 	busy = 0;
 	proto_poll(pr, 0);       /* all 6 bytes were one pass */
